@@ -1,6 +1,6 @@
 # jadx-headless-mcp
 
-[![Featured on Made with REA](https://madewithrea.com/badges/featured.svg)](https://madewithrea.com/builds/jadx-headless-mcp-headless-mcp-server-for-llm-driven-apk-analysis)
+[![Featured on Made with REA](https://madewithrea.com/badges/featured.svg)](https://madewithrea.com/builds/jadx-headless-mcp-headless-mcp-server-for-llm-driven-apk-analysis) [![Listed on Reversed with AI](https://reversedwithai.com/badge.svg)](https://reversedwithai.com/tools/jadx)
 
 **English** | [简体中文](README.zh-CN.md)
 
