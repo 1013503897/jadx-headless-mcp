@@ -4,12 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-A headless MCP (stdio) server for Android APK static analysis, written in Kotlin on top of the `jadx-core` library. Distinguishing trait vs. existing JADX MCP projects: **no JADX GUI / no plugin / no Python adapter** — one JVM process speaking MCP over stdio. The server exposes ~20 tools (`load_apk`, `get_class_source`, `get_xrefs_to_method`, etc.) and is registered once in MCP client config; APKs are swapped at runtime via the `load_apk` / `unload_apk` tools rather than by editing config.
+This Kotlin server exposes 26 MCP tools for Android APK static analysis using `jadx-core`. It runs in one JVM with stdio by default or Streamable HTTP on request. Clients can switch files with `load_apk` and `unload_apk`.
 
 Requires JDK 17+. Single Gradle module, no submodules.
 
-Local checkout: `C:/work/git_code/hook-lab/jadx-headless-mcp`.  
-MCP name `jadx-headless` → launcher `build/install/jadx-headless-mcp/bin/jadx-headless-mcp.bat` (Claude `~/.claude.json` / Grok `~/.grok/config.toml`).
+MCP name `jadx-headless`. The installed Windows launcher is `build/install/jadx-headless-mcp/bin/jadx-headless-mcp.bat`.
 
 ## Build & run
 
@@ -27,48 +26,47 @@ MCP name `jadx-headless` → launcher `build/install/jadx-headless-mcp/bin/jadx-
 ./build/install/jadx-headless-mcp/bin/jadx-headless-mcp --help
 ```
 
-No test sources exist yet (`src/main/kotlin` only). CI (`.github/workflows/build.yml`) runs `installDist` + `--help` smoke check on ubuntu-latest.
+Run `./gradlew test installDist shadowJar` to test and package both distributions. The tests in `src/test/kotlin` include a Java fixture compiled at test time. Use a full JDK.
 
 ## Architecture
 
 ```
 stdin/stdout (MCP JSON-RPC)   ── OR ──   Ktor CIO HTTP (Streamable HTTP, --transport http)
         │
-   Main.kt ── registers ~26 tools on a Server, then StdioServerTransport | mcpStreamableHttp
+   Main.kt ── registers 26 tools on a Server, then StdioServerTransport | mcpStreamableHttp
         │
    SessionHolder ── Mutex-serialized load() / unload(); holds 0..1 JadxSession
         │
    JadxSession ── thin wrapper over jadx.api.JadxDecompiler
                    • lazy `classes`, `resources`, FQN→class map, name→methods map
-                   • truncate(maxSourceBytes) applied in getClassSource/getSmali
-                   • decompilation is lazy: only get_class_source / get_smali_of_class
-                     trigger per-class work; startup builds metadata indexes only
+                   • UTF-8 source windows and truncation via TextUtil.kt
+                   • lazy code generation for source, smali, code search and line resolution
 ```
 
-Three Kotlin files total; keep changes scoped to whichever layer owns the concern:
+Keep changes scoped to the relevant layer.
 
-- `Main.kt` — arg parsing, MCP tool registration & input-schema definitions, JSON result helpers, AndroidManifest/strings parsing (regex-based, intentionally not a full XML parser), resource rendering. Adding a new MCP tool = adding a `server.addTool(...)` block here.
+- `Main.kt` handles CLI options, transports and tool registration. Define tool schemas and handlers in the relevant `*Tools.kt` file. `ToolSupport.kt` contains shared argument and result helpers. Manifest and string parsing live in `ManifestParsing.kt` and `StringResources.kt`.
 - `SessionHolder.kt` — thread-safe single-slot lifecycle (`load`, `unload`, `snapshot`, `current`). Always go through this rather than holding a `JadxSession` reference elsewhere.
-- `JadxSession.kt` — all direct contact with `jadx.api.*`. New static-analysis primitives (finding nodes, describing xrefs, etc.) belong here so `Main.kt` stays a thin tool-dispatcher.
+- `JadxSession.kt` owns the decompiler and indexes. `jadx/api/JhmcpJadxAccess.kt` provides access to metadata without code generation.
 
 ### Class resolution, inner classes & smali fallback (v0.3.0)
 
-- **`decompiler.classes` is TOP-LEVEL ONLY.** Inner / `$Companion` / synthetic nested classes are reachable *only* via `JavaClass.getInnerClasses()`. `JadxSession.allClasses` flattens them recursively; the FQN/raw/canonical indexes and `methodsByName` are built from `allClasses`, which is what makes `Outer$Companion` addressable. If you add a new "find a class" path, resolve through `resolveClass` / `resolveClassDetailed`, never re-scan `classes` directly.
-- **`resolveClass(query)`** accepts dotted (`Outer.Inner`), raw (`Outer$Inner`, `…$Companion`), canonical (`$`/`.` unified), and unique fuzzy suffix / simple-name forms. `resolveClassDetailed` returns candidates when ambiguous. All class-taking tools go through `Main.resolveClassArg` (rich not-found error with candidates).
-- **Seamless smali fallback:** `getClassSourceSmart` / `getMethodBodySmart` detect jadx decompile-failure banners (`detectDecompileFailure`: strong markers like *"Code decompiled incorrectly"*, *"Method not decompiled"*, *"Can't load method instructions"*; soft: *"unreachable blocks"*). On a STRONG marker they return smali with a `// [jadx java-decompile failed → smali]` header (opt out via `smali_fallback=false`). jadx has **no per-method smali API** — `getMethodSmali` slices `.method`…`.end method` blocks out of the class disassembly (`JavaClass.getSmali()` / `ClassNode.getDisassembledCode()`).
+- `decompiler.classes` lists top-level classes. `JadxSession.allClasses` uses `classesWithInners` to index nested classes without triggering decompilation. Resolve names through `resolveClass` or `resolveClassDetailed`.
+- **`resolveClass(query)`** accepts dotted (`Outer.Inner`), raw (`Outer$Inner`, `…$Companion`), canonical (`$`/`.` unified), and unique fuzzy suffix / simple-name forms. `resolveClassDetailed` returns candidates when ambiguous. All class-taking tools go through `JadxSession.resolveClassArg in ToolSupport.kt` (rich not-found error with candidates).
+- **Seamless smali fallback:** `decompileClassSmartFull` / `getMethodBodySmart` detect jadx decompile-failure banners (`detectDecompileFailure`: strong markers like *"Code decompiled incorrectly"*, *"Method not decompiled"*, *"Can't load method instructions"*; soft: *"unreachable blocks"*). On a STRONG marker they return smali with a `// [jadx java-decompile failed → smali]` header (opt out via `smali_fallback=false`). jadx has **no per-method smali API** — `getMethodSmali` slices `.method`…`.end method` blocks out of the class disassembly (`JavaClass.getSmali()` / `ClassNode.getDisassembledCode()`).
 - **New tools:** `get_method_body`, `get_method_smali`, `get_inner_classes`, `resolve_class`; enhanced: `get_class_source` + `get_method_by_name` (`smali_fallback`), `get_smali_of_class` (`offset` paging with `total_bytes`/`next_offset`). 26 tools total.
 
 > **Resource export moved out (v0.5.0):** `export_apk_resources` / `export_arsc_resources` were removed from here and live in the sibling **`dex-forge`** MCP, so this server stays read-only analysis and the whole APK-repack pipeline (dex + resources) sits in one place. See `../dex-forge`.
 
-> **Remote transport (v0.7.0):** `--transport http` serves the MCP **Streamable HTTP** transport (SDK `mcpStreamableHttp` on a Ktor CIO engine) so a client on another machine can drive the server; stdio stays the default. Flags: `--host` (default `127.0.0.1`), `--port` (8080), `--path` (`/mcp`), `--allowed-host <h>` (repeatable), `--no-dns-rebinding-protection`. `main()` builds the `Server` via a `buildServer()` factory shared by both transports over one `SessionHolder`, so the loaded APK persists across HTTP sessions (still one APK per process). **DNS-rebinding protection is ON by default** (only loopback `Host` allowed) — remote clients need `--allowed-host <their-host>` or they get `403`; no auth, so tunnel/reverse-proxy it. `load_apk` paths always resolve on the server host. Ktor version in `build.gradle.kts` **must match** the SDK's (`kotlin-sdk-server` `.module` → currently `3.5.1`).
+> **Remote transport (v0.7.0):** `--transport http` serves the MCP **Streamable HTTP** transport (SDK `mcpStreamableHttp` on a Ktor CIO engine) so a client on another machine can drive the server; stdio stays the default. Flags: `--host` (default `127.0.0.1`), `--port` (8080), `--path` (`/mcp`), `--allowed-host <h>` (repeatable), `--no-dns-rebinding-protection`. `main()` builds the `Server` via a `buildServer()` factory shared by both transports over one `SessionHolder`, so the loaded APK persists across HTTP sessions (still one APK per process). **DNS-rebinding protection is ON by default** (only loopback `Host` allowed) — remote clients need `--allowed-host <their-host>` or they get `403`; no auth, so tunnel/reverse-proxy it. `load_apk` paths always resolve on the server host. Keep the Ktor BOM aligned with the version in the SDK’s `kotlin-sdk-server-jvm` module metadata.
 
-> **Rebuild gotcha:** MCP clients keep `com.atxx.jhmcp.MainKt` server processes alive and a supervisor respawns them within ~2 s, so they hold read locks on `build/install/jadx-headless-mcp/lib/*.jar` and `installDist` fails with *"Unable to delete file …"*. Kill only the **server** processes (match command line `*com.atxx.jhmcp.MainKt*`, NOT `*jadx-headless-mcp*` — that also matches the Gradle client and kills your own build) in a fast loop *while* `installDist` runs, then stop the loop so clients respawn on the new jar.
+On Windows a running MCP client can lock the installed JARs. Stop that client or use an independent build directory before rebuilding the distribution.
 
 ### Critical conventions
 
 - **stdout is reserved for MCP JSON-RPC frames.** `Main.kt` reroutes `System.out` to `System.err` early in `main()` because some logging libraries print banners to stdout that would corrupt the protocol. Never `println` from anywhere; use `System.err` or SLF4J (configured to log to stderr via `slf4jSimpleLogger.logFile=System.err` in `applicationDefaultJvmArgs`).
-- **`maxSourceBytes` truncation** is enforced both in `JadxSession.truncate` (for class source/smali) and in `Main.renderResource` / `truncate` (for resource files). Configurable via `--max-source-bytes` (default 60_000 in Main). **Truncation runs after jadx finishes** — it does not abort a hung decompile.
-- **`decompileTimeoutMs` hard wall-clock budget** (default **90_000**, CLI `--decompile-timeout-ms`) wraps every full-class materialization (`get_class_source`, `get_smali_of_class`, method source, summary, code-search). Without this, control-flow-obfuscated GCash classes could block the single MCP process until the client multi-hour tool ceiling (looked like “jadx hung for 1–2 hours”). On timeout the tool returns an `// ERROR: ... timed out ...` banner immediately. Code-search per-class is further capped at 20s.
+- `TextUtil.kt` implements `byteWindow` and `truncateToBytes`. Source windows use UTF-8 offsets. Truncation runs after class materialization.
+- `--decompile-timeout-ms` sets the per-class execution budget (default 90 s). The code search budget is capped at 20 s per class. Metadata-only class summaries avoid decompilation.
 
 - **Tool result shape:** use `okJson(buildJsonObject { … })`, `textResult(text)`, or `errorResult(msg)`. For "no APK loaded" the helper is `noApkLoaded()`. Tool error returns set `isError = true` rather than throwing.
 - **One APK per process.** `SessionHolder.load` closes the previous session before opening a new one; concurrency around this is enforced by a `Mutex`. Callers must not retain references to a previous `JadxSession` across a `load_apk` call.
@@ -77,4 +75,4 @@ Three Kotlin files total; keep changes scoped to whichever layer owns the concer
 
 - `build.gradle.kts` pins `jadxVersion`, `mcpKotlinSdkVersion`, `slf4jVersion` as `val`s at the top — bump there.
 - Dependabot (`.github/dependabot.yml`) groups updates as `jadx`, `mcp-kotlin-sdk`, `kotlinx`; CI must pass on the resulting PR.
-- Project version (string in `serverInfo = Implementation(... version = "0.2.0")` inside `Main.kt`) and Gradle `version` in `build.gradle.kts` are tracked separately — update both when releasing.
+- Set the server version in `build.gradle.kts`. The `generateBuildInfo` task supplies `BuildInfo.VERSION` to the MCP handshake. See `PLUGIN.md` for release artifact hashes and plugin versioning.
