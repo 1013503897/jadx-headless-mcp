@@ -40,3 +40,6 @@ jobs:
 
       - name: Smoke check launcher
         run: ./build/install/jadx-headless-mcp/bin/jadx-headless-mcp --help
+
+      - name: Verify the packaged stdio server exits on EOF
+        run: timeout 20s java -jar build/libs/jadx-headless-mcp-*-all.jar </dev/null

@@ -27,8 +27,8 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Build fat jar + distribution
-        run: ./gradlew --no-daemon shadowJar installDist distZip
+      - name: Test and build fat jar + distribution
+        run: ./gradlew --no-daemon test shadowJar installDist distZip
 
       - name: Smoke check launcher
         run: ./build/install/jadx-headless-mcp/bin/jadx-headless-mcp --help

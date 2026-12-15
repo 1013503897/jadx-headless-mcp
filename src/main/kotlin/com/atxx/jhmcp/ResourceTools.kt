@@ -30,6 +30,7 @@ internal fun Server.registerResourceTools(holder: SessionHolder) {
         }
         val filter = req.arguments.strArg("filter")
         val limit = req.arguments.intArg("limit") ?: 500
+        if (limit < 0) return@addTool errorResult("limit must be non-negative")
         val items = collectStringResources(s, filter, limit)
         okJson(buildJsonObject {
             put("count", items.size)
@@ -58,6 +59,7 @@ internal fun Server.registerResourceTools(holder: SessionHolder) {
         val s = holder.current() ?: return@addTool noApkLoaded()
         val filter = req.arguments.strArg("filter")?.lowercase()
         val limit = req.arguments.intArg("limit") ?: 500
+        if (limit < 0) return@addTool errorResult("limit must be non-negative")
         val all = s.resources.map { it.deobfName }
         val filtered = if (filter == null) all else all.filter { it.lowercase().contains(filter) }
         val page = filtered.take(limit)

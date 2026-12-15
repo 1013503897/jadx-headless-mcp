@@ -92,6 +92,13 @@ class TextUtilTest {
     }
 
     @Test
+    fun `large limit after a nonzero offset returns the entire UTF-8 tail`() {
+        val window = byteWindow("a中b", 1, Int.MAX_VALUE)
+        assertEquals("中b", window.text)
+        assertEquals(5, window.nextOffset)
+    }
+
+    @Test
     fun `byteWindow past the end yields empty at total`() {
         val w = byteWindow("abc", 10, 5)
         assertEquals("", w.text)
