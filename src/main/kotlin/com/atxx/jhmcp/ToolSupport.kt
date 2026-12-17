@@ -144,7 +144,7 @@ internal fun JadxSession.resolveClassArg(fqn: String): Pair<jadx.api.JavaClass?,
             append(" — ${r.candidates.size} candidate(s) matched by suffix/simple-name: ")
             append(r.candidates.take(15).joinToString(", "))
             if (r.candidates.size > 15) append(", …")
-            append(". Retry with one of these exact FQNs (or use get_inner_classes / resolve_class).")
+            append(". Retry with one of these exact FQNs (or use resolve_class).")
         } else {
             append(" — no exact/fuzzy match. Try list_classes, search_classes_by_keyword, or resolve_class.")
         }
@@ -165,7 +165,7 @@ internal fun methodNotFound(s: JadxSession, fqn: String, method: String): CallTo
     return errorResult(buildString {
         append("method not found: ${cls.fullName}.$method")
         if (near.isNotEmpty()) append(" — similar methods: ${near.joinToString(", ")}")
-        else if (names.isNotEmpty()) append(" — class has ${names.size} method name(s); see get_methods_of_class")
+        else if (names.isNotEmpty()) append(" — class has ${names.size} method name(s); see get_class_summary")
         append(". (Constructors are <init>/<clinit>.)")
     })
 }

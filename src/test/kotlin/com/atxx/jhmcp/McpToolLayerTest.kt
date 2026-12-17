@@ -68,7 +68,10 @@ class McpToolLayerTest {
 
     @AfterAll
     fun tearDown() {
-        runBlocking { holder.unload() }
+        runBlocking {
+            server.close()
+            holder.unload()
+        }
     }
 
     private fun call(name: String, args: JsonObject = buildJsonObject {}): CallToolResult {
@@ -78,6 +81,129 @@ class McpToolLayerTest {
 
     private fun CallToolResult.text(): String =
         content.filterIsInstance<TextContent>().joinToString("\n") { it.text.orEmpty() }
+
+    private fun CallToolResult.obj(): JsonObject {
+        assertFalse(isError == true, text())
+        return json.parseToJsonElement(text()).jsonObject
+    }
+
+    @Test
+    fun `catalog contains exactly the 19 supported tools`() {
+        val expected = setOf(
+            "status", "load_apk", "unload_apk", "get_app_info", "get_android_manifest",
+            "list_classes", "get_class_source", "get_smali_of_class", "get_class_summary", "resolve_class",
+            "get_method_body", "get_method_smali", "search_method_by_name", "search_classes_by_keyword",
+            "get_strings", "list_resource_files", "get_resource_file", "list_members", "get_xrefs",
+        )
+        assertEquals(expected, server.tools.keys)
+    }
+
+    @Test
+    fun `schemas describe the grouped queries`() {
+        fun schema(name: String) = server.tools.getValue(name).tool.inputSchema
+        fun property(name: String, arg: String) = schema(name).properties.orEmpty().getValue(arg).jsonObject
+        assertEquals("false", property("list_classes", "app_only").getValue("default").jsonPrimitive.content)
+        assertEquals("json", property("get_method_body", "output").getValue("default").jsonPrimitive.content)
+        for ((name, kinds) in mapOf(
+            "get_xrefs" to setOf("class", "method", "field"),
+            "list_members" to setOf("method", "field", "inner"),
+        )) {
+            assertEquals(setOf("class_name", "kind"), schema(name).required.orEmpty().toSet())
+            val options = property(name, "kind").getValue("enum").jsonArray
+            assertEquals(kinds, options.map { it.jsonPrimitive.content }.toSet())
+        }
+    }
+
+    @Test
+    fun `member pages include signatures field types and raw nested names`() {
+        fun members(kind: String, offset: Int = 0, limit: Int = 100) = call("list_members", buildJsonObject {
+            put("class_name", "demo.Outer")
+            put("kind", kind)
+            put("offset", offset)
+            put("limit", limit)
+        }).obj()
+        val methods = members("method").getValue("items").jsonArray
+        assertTrue(methods.any { it.jsonObject.getValue("signature").jsonPrimitive.content.startsWith("outerMethod(") })
+        val fields = members("field").getValue("items").jsonArray
+        val field = fields.single { it.jsonObject.getValue("name").jsonPrimitive.content == "outerField" }
+        assertEquals("int", field.jsonObject.getValue("type").jsonPrimitive.content)
+        val inners = members("inner").getValue("items").jsonArray
+        assertEquals(2, inners.size)
+        assertTrue(inners.any { it.jsonObject.getValue("raw_name").jsonPrimitive.content == "demo.Outer\$Nested" })
+        val last = members("inner", offset = 1, limit = Int.MAX_VALUE)
+        assertEquals(inners.drop(1), last.getValue("items").jsonArray)
+        assertEquals("2", last.getValue("total_matching").jsonPrimitive.content)
+        assertEquals("1", last.getValue("count").jsonPrimitive.content)
+        assertTrue(members("inner", limit = 0).getValue("items").jsonArray.isEmpty())
+        assertTrue(members("inner", offset = Int.MAX_VALUE).getValue("items").jsonArray.isEmpty())
+        val filtered = call("list_members", buildJsonObject {
+            put("class_name", "demo.Outer")
+            put("kind", "method")
+            put("filter", "OUTERMETH")
+            put("names_only", true)
+        }).obj()
+        assertEquals(listOf("outerMethod"), filtered.getValue("items").jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test
+    fun `xref kinds select the requested target`() {
+        for ((kind, member) in mapOf("class" to null, "method" to "outerMethod", "field" to "outerField")) {
+            val result = call("get_xrefs", buildJsonObject {
+                put("class_name", "demo.Outer")
+                put("kind", kind)
+                if (member != null) put("member_name", member)
+                put("limit", 1)
+            }).obj()
+            val expected = if (member == null) "demo.Outer" else "demo.Outer.$member"
+            assertEquals(expected, result.getValue("target").jsonPrimitive.content)
+            assertTrue(result.getValue("items").jsonArray.size <= 1)
+            assertEquals("false", result.getValue("resolve_line").jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun `method text output matches the body of the selected overload`() {
+        fun method(index: Int, output: String? = null) = buildJsonObject {
+            put("class_name", "demo.Outer")
+            put("method_name", "overloaded")
+            put("overload_index", index)
+            if (output != null) put("output", output)
+        }
+        for (index in 0..1) {
+            val result = call("get_method_body", method(index)).obj()
+            assertEquals("2", result.getValue("overload_count").jsonPrimitive.content)
+            assertEquals(index.toString(), result.getValue("overload_index").jsonPrimitive.content)
+            assertEquals(result, call("get_method_body", method(index, "json")).obj())
+            assertEquals(result.getValue("body").jsonPrimitive.content, call("get_method_body", method(index, "text")).text())
+        }
+        assertTrue(call("get_method_body", method(2)).isError == true)
+        assertTrue(call("get_method_body", method(0, "xml")).isError == true)
+    }
+
+    @Test
+    fun `invalid grouped arguments produce actionable errors`() {
+        fun invalid(tool: String, kind: String? = null, vararg extras: Pair<String, Any>) {
+            val result = call(tool, buildJsonObject {
+                put("class_name", "demo.Outer")
+                if (kind != null) put("kind", kind)
+                for ((k, v) in extras) putAny(k, v)
+            })
+            assertTrue(result.isError == true, "$tool($kind): ${result.text()}")
+        }
+        for (tool in listOf("list_members", "get_xrefs")) {
+            invalid(tool)
+            invalid(tool, "unknown")
+            invalid(tool, "method", "limit" to -1)
+        }
+        invalid("list_members", "field", "offset" to -1)
+        invalid("get_xrefs", "field")
+        invalid("get_xrefs", "method", "member_name" to " ")
+        invalid("get_xrefs", "class", "member_name" to "outerMethod")
+        val conflict = call("list_classes", buildJsonObject { put("prefix", "demo"); put("app_only", true) })
+        assertTrue(conflict.isError == true && "prefix" in conflict.text())
+        val missingManifest = call("list_classes", buildJsonObject { put("app_only", true) })
+        assertTrue(missingManifest.isError == true && "AndroidManifest" in missingManifest.text())
+    }
 
     @Test
     fun `immediate EOF closes the stdio server without a handshake`() {
@@ -140,11 +266,21 @@ class McpToolLayerTest {
     }
 
     @Test
-    fun `core tools are registered`() {
-        val names = server.tools.keys
-        listOf("list_classes", "get_class_source", "get_class_summary", "resolve_class").forEach {
-            assertTrue(it in names, "expected tool '$it' to be registered; have=$names")
-        }
+    fun `list_classes counts prefix matches even for empty and out of range pages`() {
+        fun page(prefix: String, offset: Int, limit: Int) = call("list_classes", buildJsonObject {
+            put("prefix", prefix)
+            put("offset", offset)
+            put("limit", limit)
+        }).obj()
+        val all = page("demo", 0, Int.MAX_VALUE)
+        val names = all.getValue("items").jsonArray
+        assertTrue(names.size >= 2)
+        assertEquals(names.size.toString(), all.getValue("total").jsonPrimitive.content)
+        assertEquals(names.drop(1), page("demo", 1, Int.MAX_VALUE).getValue("items").jsonArray)
+        val none = page("demo", Int.MAX_VALUE, 0)
+        assertEquals(all["total"], none["total"])
+        assertTrue(none.getValue("items").jsonArray.isEmpty())
+        assertTrue(page("dem", 0, 1).getValue("items").jsonArray.isEmpty())
     }
 
     @Test

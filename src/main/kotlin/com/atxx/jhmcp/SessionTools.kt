@@ -13,7 +13,7 @@ import kotlinx.serialization.json.putJsonObject
 internal fun Server.registerSessionTools(holder: SessionHolder) {
     addTool(
         name = "status",
-        description = "Report whether an APK is loaded and basic info (path, class count, resource count, load duration).",
+        description = "Current file, load state, class and resource counts.",
         inputSchema = ToolSchema(properties = buildJsonObject {})
     ) { _: CallToolRequest ->
         val snap = holder.snapshot()
@@ -40,29 +40,29 @@ internal fun Server.registerSessionTools(holder: SessionHolder) {
 
     addTool(
         name = "load_apk",
-        description = "Load an APK / DEX / JAR. Replaces any currently-loaded file. Blocks until indexing completes (typically a few seconds to a minute depending on size). Optional include_packages/exclude_packages, threads, code_cache_size, resources (full|lite|none) override the server CLI defaults for this load.",
+        description = "Replace the current file with an APK, DEX or JAR. Waits for indexing. Options override CLI defaults for this load.",
         inputSchema = ToolSchema(
             properties = buildJsonObject {
-                putJsonObject("path") { put("type", "string"); put("description", "Absolute path to the APK / DEX / JAR.") }
+                putJsonObject("path") { put("type", "string"); put("description", "Absolute file path.") }
                 putJsonObject("include_packages") {
                     put("type", "string")
-                    put("description", "Comma-separated package/FQN prefixes to KEEP (e.g. com.gcash,com.mynt). Overrides CLI --include-packages for this load.")
+                    put("description", "Keep comma-separated package or class prefixes.")
                 }
                 putJsonObject("exclude_packages") {
                     put("type", "string")
-                    put("description", "Comma-separated package prefixes to DROP (e.g. androidx,kotlin). Overrides CLI --exclude-packages for this load.")
+                    put("description", "Drop comma-separated package or class prefixes.")
                 }
                 putJsonObject("threads") {
                     put("type", "integer")
-                    put("description", "jadx pre-decompile workers. 0 = all cores. Omit to keep the server default (min(CPU,4)).")
+                    put("description", "Indexing workers. 0 = all cores.")
                 }
                 putJsonObject("code_cache_size") {
                     put("type", "integer")
-                    put("description", "Max decompiled top-level classes kept in RAM (LRU). 0 = unlimited. Omit to keep the server default (64).")
+                    put("description", "LRU class limit. 0 = unlimited.")
                 }
                 putJsonObject("resources") {
                     put("type", "string")
-                    put("description", "full | lite | none. lite keeps Manifest+strings+arsc; none hides non-manifest resources. jadx 1.5.6 still parses arsc at load.")
+                    put("description", "full, lite (manifest, strings, arsc), or none (manifest only).")
                 }
             },
             required = listOf("path")
@@ -107,7 +107,7 @@ internal fun Server.registerSessionTools(holder: SessionHolder) {
 
     addTool(
         name = "unload_apk",
-        description = "Release the currently-loaded APK and free memory. No-op if nothing is loaded.",
+        description = "Release the current file and free memory.",
         inputSchema = ToolSchema(properties = buildJsonObject {})
     ) { _: CallToolRequest ->
         val wasLoaded = holder.unload()

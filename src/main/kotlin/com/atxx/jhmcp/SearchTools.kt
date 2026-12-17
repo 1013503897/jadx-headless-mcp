@@ -14,24 +14,24 @@ import kotlinx.serialization.json.putJsonObject
 internal fun Server.registerSearchTools(holder: SessionHolder) {
     addTool(
         name = "search_classes_by_keyword",
-        description = "Search classes across one or more scopes: 'class' (FQN), 'method', 'field' names (all cheap, metadata-only), and 'code' (decompiled source body — expensive: decompiles each scanned class). Always pass 'package' when using 'code' scope on large APKs, otherwise the scan cap will cut you off. Accepts comma-separated 'search_in' (default 'class'). Returns hits with which scope matched and a code snippet when 'code' matches.",
+        description = "Find matching classes. Name search uses metadata. Code search decompiles scanned classes, so restrict by package.",
         inputSchema = ToolSchema(
             properties = buildJsonObject {
                 putJsonObject("search_term") { put("type", "string") }
                 putJsonObject("search_in") {
                     put("type", "string")
-                    put("description", "Comma-separated subset of: class,method,field,code. Default 'class'.")
+                    put("description", "Comma-separated: class, method, field, code.")
                     put("default", "class")
                 }
                 putJsonObject("package") {
                     put("type", "string")
-                    put("description", "Optional FQN prefix filter, e.g. 'com.applovin'. Strongly recommended with 'code' scope.")
+                    put("description", "Class or package prefix.")
                 }
                 putJsonObject("offset") { put("type", "integer"); put("default", 0) }
                 putJsonObject("count") { put("type", "integer"); put("default", 20) }
                 putJsonObject("max_scan") {
                     put("type", "integer")
-                    put("description", "Cap on classes scanned. 0 = use defaults (all classes for metadata; 20000 with package + code; 5000 without package + code). Overridable server-wide via --max-scan.")
+                    put("description", "Class scan cap. 0 uses scope defaults.")
                     put("default", 0)
                 }
             },

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-This Kotlin server exposes 26 MCP tools for Android APK static analysis using `jadx-core`. It runs in one JVM with stdio by default or Streamable HTTP on request. Clients can switch files with `load_apk` and `unload_apk`.
+This Kotlin server uses `jadx-core` for Android APK static analysis. It exposes 19 MCP tools. It runs in one JVM with stdio by default or Streamable HTTP on request. Clients can switch files with `load_apk` and `unload_apk`.
 
 Requires JDK 17+. Single Gradle module, no submodules.
 
@@ -33,7 +33,7 @@ Run `./gradlew test installDist shadowJar` to test and package both distribution
 ```
 stdin/stdout (MCP JSON-RPC)   ── OR ──   Ktor CIO HTTP (Streamable HTTP, --transport http)
         │
-   Main.kt ── registers 26 tools on a Server, then StdioServerTransport | mcpStreamableHttp
+   Main.kt ── registers 19 tools on a Server, then StdioServerTransport | mcpStreamableHttp
         │
    SessionHolder ── Mutex-serialized load() / unload(); holds 0..1 JadxSession
         │
@@ -54,7 +54,7 @@ Keep changes scoped to the relevant layer.
 - `decompiler.classes` lists top-level classes. `JadxSession.allClasses` uses `classesWithInners` to index nested classes without triggering decompilation. Resolve names through `resolveClass` or `resolveClassDetailed`.
 - **`resolveClass(query)`** accepts dotted (`Outer.Inner`), raw (`Outer$Inner`, `…$Companion`), canonical (`$`/`.` unified), and unique fuzzy suffix / simple-name forms. `resolveClassDetailed` returns candidates when ambiguous. All class-taking tools go through `JadxSession.resolveClassArg in ToolSupport.kt` (rich not-found error with candidates).
 - **Seamless smali fallback:** `decompileClassSmartFull` / `getMethodBodySmart` detect jadx decompile-failure banners (`detectDecompileFailure`: strong markers like *"Code decompiled incorrectly"*, *"Method not decompiled"*, *"Can't load method instructions"*; soft: *"unreachable blocks"*). On a STRONG marker they return smali with a `// [jadx java-decompile failed → smali]` header (opt out via `smali_fallback=false`). jadx has **no per-method smali API** — `getMethodSmali` slices `.method`…`.end method` blocks out of the class disassembly (`JavaClass.getSmali()` / `ClassNode.getDisassembledCode()`).
-- **New tools:** `get_method_body`, `get_method_smali`, `get_inner_classes`, `resolve_class`; enhanced: `get_class_source` + `get_method_by_name` (`smali_fallback`), `get_smali_of_class` (`offset` paging with `total_bytes`/`next_offset`). 26 tools total.
+- `list_members` groups method, field and inner-class lists. `get_xrefs` handles class, method and field references. `get_method_body(output="text")` returns plain text. Use `list_classes(app_only=true)` for the manifest package and `get_app_info().main_activity` for the launcher.
 
 > **Resource export moved out (v0.5.0):** `export_apk_resources` / `export_arsc_resources` were removed from here and live in the sibling **`dex-forge`** MCP, so this server stays read-only analysis and the whole APK-repack pipeline (dex + resources) sits in one place. See `../dex-forge`.
 

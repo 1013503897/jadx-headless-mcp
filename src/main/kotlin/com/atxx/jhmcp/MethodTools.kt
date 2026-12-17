@@ -11,97 +11,24 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * Method-level tools: listing, single-method source/smali, and cross-class method name search.
+ * Method-level tools: single-method source/smali, and cross-class method name search.
  */
 internal fun Server.registerMethodTools(holder: SessionHolder) {
     addTool(
-        name = "get_methods_of_class",
-        description = "List methods of a class. Paginated; use filter to narrow by name (case-insensitive substring); names_only=true for a compact name list.",
-        inputSchema = ToolSchema(
-            properties = buildJsonObject {
-                putJsonObject("class_name") { put("type", "string") }
-                putJsonObject("filter") { put("type", "string"); put("description", "case-insensitive substring on method name") }
-                putJsonObject("offset") { put("type", "integer"); put("default", 0) }
-                putJsonObject("limit") { put("type", "integer"); put("default", 100) }
-                putJsonObject("names_only") { put("type", "boolean"); put("default", false) }
-            },
-            required = listOf("class_name")
-        )
-    ) { req: CallToolRequest ->
-        val s = holder.current() ?: return@addTool noApkLoaded()
-        val fqn = req.arguments.strArg("class_name") ?: return@addTool errorResult("class_name is required")
-        val (cls, errC) = s.resolveClassArg(fqn)
-        if (cls == null) return@addTool errC!!
-        val filter = req.arguments.strArg("filter")?.lowercase()
-        val offset = req.arguments.intArg("offset") ?: 0
-        val limit = req.arguments.intArg("limit") ?: 100
-        if (offset < 0 || limit < 0) return@addTool errorResult("offset and limit must be non-negative")
-        val namesOnly = req.arguments.boolArg("names_only") ?: false
-        // cls.methods can force full decompile on obfuscated classes — use timed summary path
-        val resolvedFqn = cls.fullName
-        val summary = s.summarizeClass(cls)
-        if (summary["error"] != null) {
-            return@addTool errorResult(
-                "list methods timed out or failed for $resolvedFqn: ${summary["error"]}. " +
-                    "Try search_method_by_name or DEX-level tools."
-            )
-        }
-        @Suppress("UNCHECKED_CAST")
-        val all = (summary["methods"] as? List<Map<String, Any>>).orEmpty()
-        val filtered = if (filter == null) all
-        else all.filter { (it["name"] as? String)?.lowercase()?.contains(filter) == true }
-        val page = filtered.asSequence().drop(offset).take(limit).toList()
-        okJson(buildJsonObject {
-            put("class_name", resolvedFqn)
-            put("total_matching", filtered.size)
-            put("offset", offset)
-            put("limit", limit)
-            put("count", page.size)
-            put("items", buildJsonArray {
-                page.forEach { m ->
-                    if (namesOnly) add(m["name"] as String)
-                    else addJsonObject {
-                        put("name", m["name"] as String)
-                        put("full_name", "$resolvedFqn.${m["name"]}")
-                        put("signature", m["signature"] as? String ?: "")
-                        put("is_constructor", m["is_constructor"] as? Boolean ?: false)
-                        put("def_pos", (m["def_pos"] as? Number)?.toInt() ?: 0)
-                    }
-                }
-            })
-        })
-    }
-
-    addTool(
-        name = "get_method_by_name",
-        description = "Return the decompiled Java source of a single method. If overloaded, returns the first match. If jadx fails to decompile the body (anti-decompile stub), transparently returns that method's SMALI with a '// [jadx java-decompile failed → smali]' marker (disable via smali_fallback=false). Accepts inner/\$Companion class names.",
-        inputSchema = ToolSchema(
-            properties = buildJsonObject {
-                putJsonObject("class_name") { put("type", "string") }
-                putJsonObject("method_name") { put("type", "string") }
-                putJsonObject("smali_fallback") { put("type", "boolean"); put("description", "Fall back to method smali when Java decompile fails (default true)."); put("default", true) }
-            },
-            required = listOf("class_name", "method_name")
-        )
-    ) { req: CallToolRequest ->
-        val s = holder.current() ?: return@addTool noApkLoaded()
-        val fqn = req.arguments.strArg("class_name") ?: return@addTool errorResult("class_name is required")
-        val name = req.arguments.strArg("method_name") ?: return@addTool errorResult("method_name is required")
-        val m = s.findMethod(fqn, name) ?: return@addTool methodNotFound(s, fqn, name)
-        val fallback = req.arguments.boolArg("smali_fallback") ?: true
-        textResult(s.getMethodBodySmart(m, s.maxSourceBytes, fallback).text)
-    }
-
-    addTool(
         name = "get_method_body",
-        description = "Return ONE method as Java if it decompiles, else its SMALI — with a JSON envelope reporting which. The method-level counterpart of get_class_source's smali fallback; use it to read a single method out of a huge/obfuscated class without dumping the whole class. Reports mode ('java'|'smali'), fell_back, and any decompile-failure markers. Accepts inner/\$Companion class names and overloaded methods (set overload_index).",
+        description = "Read one overload. JSON includes body, mode, fallback status and markers.",
         inputSchema = ToolSchema(
             properties = buildJsonObject {
                 putJsonObject("class_name") { put("type", "string") }
                 putJsonObject("method_name") { put("type", "string") }
-                putJsonObject("overload_index") { put("type", "integer"); put("description", "0-based index when the name is overloaded (default 0)."); put("default", 0) }
-                putJsonObject("smali_fallback") { put("type", "boolean"); put("description", "Fall back to method smali when Java decompile fails (default true)."); put("default", true) }
-                putJsonObject("max_bytes") { put("type", "integer"); put("description", "Per-call truncation of the body.") }
+                putJsonObject("overload_index") { put("type", "integer"); put("description", "Zero-based overload index."); put("default", 0) }
+                putJsonObject("smali_fallback") { put("type", "boolean"); put("description", "Use smali if Java fails."); put("default", true) }
+                putJsonObject("max_bytes") { put("type", "integer"); put("description", "Body byte limit.") }
+                putJsonObject("output") {
+                    put("type", "string")
+                    put("enum", buildJsonArray { add("json"); add("text") })
+                    put("default", "json")
+                }
             },
             required = listOf("class_name", "method_name")
         )
@@ -109,6 +36,13 @@ internal fun Server.registerMethodTools(holder: SessionHolder) {
         val s = holder.current() ?: return@addTool noApkLoaded()
         val fqn = req.arguments.strArg("class_name") ?: return@addTool errorResult("class_name is required")
         val name = req.arguments.strArg("method_name") ?: return@addTool errorResult("method_name is required")
+        val asText = if (req.arguments?.containsKey("output") == true) {
+            when (req.arguments.strArg("output")) {
+                "text" -> true
+                "json" -> false
+                else -> return@addTool errorResult("output must be json or text")
+            }
+        } else false
         val idx = (req.arguments.intArg("overload_index") ?: 0).coerceAtLeast(0)
         val fallback = req.arguments.boolArg("smali_fallback") ?: true
         val cap = req.arguments.intArg("max_bytes") ?: s.maxSourceBytes
@@ -118,6 +52,7 @@ internal fun Server.registerMethodTools(holder: SessionHolder) {
             "overload_index $idx out of range: $fqn.$name has ${overloads.size} overload(s)"
         )
         val smart = s.getMethodBodySmart(m, cap, fallback)
+        if (asText) return@addTool textResult(smart.text)
         okJson(buildJsonObject {
             put("class_name", m.declaringClass?.fullName ?: fqn)
             put("method_name", name)
@@ -133,7 +68,7 @@ internal fun Server.registerMethodTools(holder: SessionHolder) {
 
     addTool(
         name = "get_method_smali",
-        description = "Return the SMALI of a single method (all overloads of the name), sliced out of the class disassembly. Cheap way to read one method from a huge class instead of get_smali_of_class. Accepts inner/\$Companion class names.",
+        description = "Read smali for all overloads of a method.",
         inputSchema = ToolSchema(
             properties = buildJsonObject {
                 putJsonObject("class_name") { put("type", "string") }
@@ -153,7 +88,7 @@ internal fun Server.registerMethodTools(holder: SessionHolder) {
         if (!ms.found) {
             return@addTool errorResult(
                 "no smali for method ${cls.fullName}.$name" + (ms.note?.let { " ($it)" } ?: "") +
-                    ". Check get_methods_of_class for the exact name (constructors are <init>/<clinit>)."
+                    ". Check get_class_summary for the exact name (constructors are <init>/<clinit>)."
             )
         }
         val joined = ms.blocks.joinToString("\n\n")

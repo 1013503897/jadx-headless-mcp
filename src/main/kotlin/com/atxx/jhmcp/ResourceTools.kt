@@ -48,7 +48,7 @@ internal fun Server.registerResourceTools(holder: SessionHolder) {
 
     addTool(
         name = "list_resource_files",
-        description = "List names of resource files in the APK. With resources=lite this is Manifest + strings XML + arsc; with resources=none only AndroidManifest.xml.",
+        description = "List file names available in the current resource mode.",
         inputSchema = ToolSchema(
             properties = buildJsonObject {
                 putJsonObject("filter") { put("type", "string"); put("description", "case-insensitive substring filter on file name") }
@@ -72,7 +72,7 @@ internal fun Server.registerResourceTools(holder: SessionHolder) {
 
     addTool(
         name = "get_resource_file",
-        description = "Return the content of a resource file (text decoded if possible, otherwise base64).",
+        description = "Read a resource file as text or base64.",
         inputSchema = ToolSchema(
             properties = buildJsonObject {
                 putJsonObject("name") { put("type", "string"); put("description", "Resource file name as reported by list_resource_files") }

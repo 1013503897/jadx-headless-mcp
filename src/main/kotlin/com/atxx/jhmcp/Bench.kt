@@ -149,11 +149,11 @@ private fun benchClass(s: JadxSession, cls: JavaClass) {
         m.name.length + m.fullName.length + m.returnType.toString().length +
             m.arguments.sumOf { it.toString().length + 4 } + 60
     }
-    println("get_methods_of_class (page=100): ${methodsFirstPage.size}/${methods.size}, ~$methodsFirstPageSize chars")
+    println("list_members (kind=method, page=100): ${methodsFirstPage.size}/${methods.size}, ~$methodsFirstPageSize chars")
     val fields = cls.fields
-    val fieldsFirstPage = fields.take(200)
+    val fieldsFirstPage = fields.take(100)
     val fieldsFirstPageSize = fieldsFirstPage.sumOf { it.name.length + it.fullName.length + it.type.toString().length + 50 }
-    println("get_fields_of_class (page=200): ${fieldsFirstPage.size}/${fields.size}, ~$fieldsFirstPageSize chars")
+    println("list_members (kind=field, page=100): ${fieldsFirstPage.size}/${fields.size}, ~$fieldsFirstPageSize chars")
 
     // xrefs: pick first method/field with usage
     val methodWithUse = methods.firstOrNull { it.useIn.isNotEmpty() }
@@ -164,10 +164,10 @@ private fun benchClass(s: JadxSession, cls: JavaClass) {
             val desc = s.describeUsage(node)
             desc.values.sumOf { it.toString().length } + 80
         } ?: 0
-        println("get_xrefs_to_method(${methodWithUse.name}): total ${uses.size}, sample 200 ≈ ${sample.size * perItemAvg} chars")
+        println("get_xrefs(kind=method, member_name=${methodWithUse.name}): total ${uses.size}, sample 200 ≈ ${sample.size * perItemAvg} chars")
     }
     val xrefsClass = cls.useIn
-    println("get_xrefs_to_class: ${xrefsClass.size} refs")
+    println("get_xrefs(kind=class): ${xrefsClass.size} refs")
 }
 
 private fun estimateMapSize(m: Map<String, Any>): Int {

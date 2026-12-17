@@ -5,6 +5,10 @@ public class Outer {
 
     public void outerMethod(String s) {}
 
+    public int overloaded(int value) { return value; }
+
+    public String overloaded(String value) { return value; }
+
     public static class Nested {
         public void nestedMethod() {}
     }

@@ -1,5 +1,6 @@
 package com.atxx.jhmcp
 
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
@@ -19,12 +20,23 @@ private val MIN_SDK_RE = Regex("""android:minSdkVersion="([^"]+)"""")
 private val TARGET_SDK_RE = Regex("""android:targetSdkVersion="([^"]+)"""")
 private val PERMISSION_RE = Regex("""<uses-permission\b[^>]*android:name="([^"]+)"""")
 
+private fun launcherInfo(xml: String, pkg: String): JsonObject? {
+    val activity = findLauncherActivity(xml) ?: return null
+    return buildJsonObject {
+        put("class", absoluteClassName(pkg, activity))
+        put("raw", activity)
+        put("package", pkg)
+    }
+}
+
 internal fun parseManifestSummary(xml: String): JsonObject = buildJsonObject {
-    put("package", MANIFEST_PKG_RE.find(xml)?.groupValues?.get(1).orEmpty())
+    val pkg = MANIFEST_PKG_RE.find(xml)?.groupValues?.get(1).orEmpty()
+    put("package", pkg)
     put("version_name", VERSION_NAME_RE.find(xml)?.groupValues?.get(1).orEmpty())
     put("version_code", VERSION_CODE_RE.find(xml)?.groupValues?.get(1).orEmpty())
     put("min_sdk", MIN_SDK_RE.find(xml)?.groupValues?.get(1).orEmpty())
     put("target_sdk", TARGET_SDK_RE.find(xml)?.groupValues?.get(1).orEmpty())
+    put("main_activity", launcherInfo(xml, pkg) ?: JsonNull)
     put("permissions", buildJsonArray {
         PERMISSION_RE.findAll(xml).forEach { add(it.groupValues[1]) }
     })

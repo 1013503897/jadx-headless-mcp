@@ -201,7 +201,7 @@ Analysis:
                             'code' scope (0 = use built-in tiered defaults: 20000 with package,
                             5000 without). Per-call max_scan still overrides this.
   --decompile-timeout-ms <n> hard wall-clock budget per get_class_source / get_smali_of_class /
-                            get_method_by_name / code-search class (default 90000). Prevents one
+                            get_method_body / code-search class (default 90000). Prevents one
                             fat obfuscated class from blocking the MCP process for hours.
   --threads <n>             jadx pre-decompile worker count. Default min(CPU, 4) to cap peak RAM.
                             0 = use every core (legacy). load_apk can override per APK.
@@ -226,7 +226,12 @@ fun main(args: Array<String>) {
     val realOut = System.out
     System.setOut(System.err)
 
-    val cfg = parseArgs(args)
+    val cfg = try {
+        parseArgs(args)
+    } catch (e: IllegalArgumentException) {
+        System.err.println("Invalid arguments: ${e.message}. See --help.")
+        kotlin.system.exitProcess(2)
+    }
     val holder = SessionHolder(cfg.session)
     Runtime.getRuntime().addShutdownHook(Thread {
         runCatching { runBlocking { holder.unload() } }
@@ -315,11 +320,12 @@ private fun runHttp(cfg: Config, buildServer: () -> Server) {
     }.start(wait = true)
 }
 
-/** Wire up all ~26 MCP tools, grouped by concern into per-topic registration files. */
+/** Both transports use this single catalog of 19 MCP tools. */
 internal fun registerTools(server: Server, holder: SessionHolder) {
     server.registerSessionTools(holder)
     server.registerManifestTools(holder)
     server.registerClassTools(holder)
+    server.registerMemberTools(holder)
     server.registerMethodTools(holder)
     server.registerSearchTools(holder)
     server.registerXrefTools(holder)

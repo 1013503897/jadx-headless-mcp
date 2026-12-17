@@ -196,16 +196,6 @@ class JadxSession private constructor(
     /** Convenience: the resolved class (exact / canonical / unique-fuzzy) or null. */
     fun resolveClass(query: String): JavaClass? = resolveClassDetailed(query).cls
 
-    /** Inner classes of [cls] with both dotted and raw (`$`) forms so callers can copy an addressable name. */
-    fun innerClasses(cls: JavaClass): List<Map<String, Any>> =
-        metadataInnerClasses(cls).map {
-            mapOf(
-                "full_name" to it.fullName,
-                "raw_name" to it.rawName,
-                "name" to it.name,
-            )
-        }
-
     enum class SearchScope { CLASS, METHOD, FIELD, CODE }
 
     data class ClassHit(
@@ -525,7 +515,7 @@ class JadxSession private constructor(
                     }
                 }
                 val msg = "decompile $kind timed out after ${timeoutMs}ms for $classFqn " +
-                    "(max_bytes only truncates AFTER jadx finishes — use get_class_summary / get_method_by_name)"
+                    "(max_bytes only truncates AFTER jadx finishes — use get_class_summary / get_method_body)"
                 System.err.println("[jhmcp] $msg")
                 log.warn(msg)
                 return Result.failure(TimeoutException(msg))
@@ -561,7 +551,7 @@ class JadxSession private constructor(
             appendLine("// ERROR: jadx $kind failed for ${cls.fullName}")
             appendLine("// reason: ${err.message ?: err.javaClass.simpleName}")
             appendLine("// method_count=$methods field_count=$fields")
-            appendLine("// tip: use get_class_summary, get_methods_of_class, get_method_by_name instead of full-class $kind")
+            appendLine("// tip: use get_class_summary or get_method_body instead of full-class $kind")
             appendLine("// decompile_timeout_ms=$decompileTimeoutMs (raise via --decompile-timeout-ms only if needed)")
         }
     }
@@ -570,21 +560,14 @@ class JadxSession private constructor(
      * Class skeleton from [ClassNode] metadata only — no `JavaClass.load()` / code generation.
      * Signatures come from parsed method/field nodes (may include synthetics; `def_pos` stays 0
      * until a later source request decompiles the class). Overload identity (name + arg types)
-     * matches the [JavaMethod] wrappers used by get_method_by_name / get_method_body.
+     * matches the [JavaMethod] wrappers used by get_method_body.
      */
     fun summarizeClass(cls: JavaClass): Map<String, Any> {
         return try {
             val methods = metadataMethods(cls).map { m ->
                 mapOf(
                     "name" to m.name,
-                    "signature" to buildString {
-                        append(m.name)
-                        append('(')
-                        append(m.arguments.joinToString(", ") { shortType(it.toString()) })
-                        append(')')
-                        append(": ")
-                        append(shortType(m.returnType.toString()))
-                    },
+                    "signature" to methodSignature(m),
                     "is_constructor" to m.isConstructor,
                     "def_pos" to m.defPos,
                 )
@@ -709,6 +692,14 @@ class JadxSession private constructor(
 
     private fun classNodeHasFieldName(cls: JavaClass, kwLower: String): Boolean =
         metadataFieldNodes(cls.classNode).any { it.alias.lowercase().contains(kwLower) }
+
+    internal fun methodSignature(m: JavaMethod): String = buildString {
+        append(m.name)
+        append('(')
+        append(m.arguments.joinToString(", ") { shortType(it.toString()) })
+        append("): ")
+        append(shortType(m.returnType.toString()))
+    }
 
     private fun shortType(s: String): String {
         // Strip leading package on common types to keep summary readable:
