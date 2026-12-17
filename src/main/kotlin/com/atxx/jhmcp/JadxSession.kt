@@ -229,6 +229,7 @@ class JadxSession private constructor(
     ): SearchResult {
         require(term.isNotEmpty()) { "term must not be empty" }
         require(count >= 0 && offset >= 0)
+        if (count == 0) return SearchResult(emptyList(), 0, false)
         val kw = term.lowercase()
         val pkg = packagePrefix?.takeIf { it.isNotBlank() }
         val codeScope = SearchScope.CODE in scopes
@@ -240,8 +241,9 @@ class JadxSession private constructor(
             pkg != null -> 20_000
             else -> 5_000
         }
-        val needed = offset + count
-        val out = ArrayList<ClassHit>(needed.coerceAtLeast(16))
+        // Keep only this page. Caller-supplied offsets and counts can exceed the whole index.
+        var skip = offset
+        val out = mutableListOf<ClassHit>()
         var scanned = 0
         var stoppedEarly = false
         // Iterate allClasses (incl. inner/$Companion) so METHOD/FIELD/CLASS scopes match nested
@@ -282,12 +284,15 @@ class JadxSession private constructor(
                 }
             }
             if (matched.isNotEmpty()) {
+                if (skip > 0) {
+                    skip--
+                    continue
+                }
                 out += ClassHit(cls.fullName, matched, snippet)
-                if (out.size >= needed) break
+                if (out.size >= count) break
             }
         }
-        val page = out.asSequence().drop(offset).take(count).toList()
-        return SearchResult(page, scanned, stoppedEarly)
+        return SearchResult(out, scanned, stoppedEarly)
     }
 
     data class SearchResult(
@@ -726,13 +731,19 @@ class JadxSession private constructor(
         // while still aborting hour-long hangs on control-flow-obfuscated classes.
         const val DEFAULT_DECOMPILE_TIMEOUT_MS: Long = 90_000L
 
+        internal fun validateInput(apkPath: String): File {
+            val file = File(apkPath)
+            require(file.exists()) { "APK not found: $apkPath" }
+            require(file.isFile) { "Not a regular file: $apkPath" }
+            require(file.canRead()) { "Cannot read file: $apkPath" }
+            return file
+        }
+
         fun open(
             apkPath: String,
             options: SessionConfig = SessionConfig(),
         ): JadxSession {
-            val file = File(apkPath)
-            require(file.exists()) { "APK not found: $apkPath" }
-            require(file.isFile) { "Not a regular file: $apkPath" }
+            val file = validateInput(apkPath)
 
             // jadx-xapk-input only recognizes XAPKs with manifest.json (APKPure layout).
             // Split-APK bundles without manifest.json fall through to the default zip
@@ -767,9 +778,14 @@ class JadxSession private constructor(
                 System.err.println("[jhmcp] XAPK has no manifest.json; extracted base APK: ${effectiveFile.name}")
             }
             val decompiler = JadxDecompiler(args)
-            decompiler.load()
+            val rawCount = try {
+                decompiler.load()
+                decompiler.classes.size
+            } catch (failure: Throwable) {
+                runCatching { decompiler.close() }.exceptionOrNull()?.let(failure::addSuppressed)
+                throw failure
+            }
             val elapsed = System.currentTimeMillis() - started
-            val rawCount = decompiler.classes.size
             System.err.println("[jhmcp] loaded in ${elapsed}ms, classes=$rawCount")
             val filter = options.packageFilter
             if (filter.active) {

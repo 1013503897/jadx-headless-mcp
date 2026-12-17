@@ -35,6 +35,7 @@ internal fun Server.registerMethodTools(holder: SessionHolder) {
         val filter = req.arguments.strArg("filter")?.lowercase()
         val offset = req.arguments.intArg("offset") ?: 0
         val limit = req.arguments.intArg("limit") ?: 100
+        if (offset < 0 || limit < 0) return@addTool errorResult("offset and limit must be non-negative")
         val namesOnly = req.arguments.boolArg("names_only") ?: false
         // cls.methods can force full decompile on obfuscated classes — use timed summary path
         val resolvedFqn = cls.fullName
@@ -174,6 +175,7 @@ internal fun Server.registerMethodTools(holder: SessionHolder) {
         val s = holder.current() ?: return@addTool noApkLoaded()
         val name = req.arguments.strArg("method_name") ?: return@addTool errorResult("method_name is required")
         val limit = req.arguments.intArg("limit") ?: 100
+        if (limit < 0) return@addTool errorResult("limit must be non-negative")
         val hits = s.searchMethods(name, limit)
         okJson(buildJsonObject {
             put("query", name)

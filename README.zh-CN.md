@@ -10,7 +10,7 @@ jadx 由两部分组成：`jadx-core` 反编译引擎，和包在外面给人手
 
 让有能力的 LLM 直接调 `jadx-core`，GUI 那层就没了存在的理由。模型走同一棵类树、解同样的 xref、读同样的源码，全程 headless、可脚本化。模型越来越强，Java 层的逆向越来越能由它端到端推进，不再靠逆向工程师手动往前。
 
-于是 MCP 丢掉 GUI，把 `jadx-core` 以约 26 个接口经 stdio 暴露。
+服务器提供 26 个 MCP 工具，默认使用 stdio，也支持 Streamable HTTP。
 
 ## 工具列表
 
@@ -29,11 +29,16 @@ jadx 由两部分组成：`jadx-core` 反编译引擎，和包在外面给人手
 | `get_main_activity_class` | LAUNCHER Activity 的 FQN |
 | `get_main_application_classes_names` | Manifest `package` 下的类 FQN —— 用来轻量确认「是否加载了正确的 APK」 |
 | `list_classes` | 分页的类 FQN 列表 |
-| `search_classes_by_keyword` | 按 FQN 子串搜索类 |
+| `search_classes_by_keyword` | 默认按类全名搜索。用 `search_in` 组合类名、方法名、字段名和源码搜索。搜索源码时建议用 `package` 缩小范围 |
+| `resolve_class` | 将内部类名、简写或模糊名称解析为完整类名。有歧义时返回候选列表 |
+| `get_class_summary` | 仅用元数据列出方法签名、字段和内部类，不触发反编译 |
+| `get_inner_classes` | 列出内部类，包含点分名称和以 `$` 连接的原始名称 |
 | `get_class_source` | 反编译的 Java 源码。jadx 遇到反编译 stub 时自动回退 smali（标记 `// [jadx java-decompile failed → smali]`；`smali_fallback=false` 可关闭）。可用 `offset`（源码的 UTF-8 字节偏移）分页，响应头报告 `total_bytes`/`next_offset`。 |
 | `get_smali_of_class` | smali 反汇编。可用 `offset`（UTF-8 字节偏移）分页，响应头报告 `total_bytes`/`next_offset` |
 | `get_methods_of_class` | 类的方法签名列表 |
 | `get_method_by_name` | 单个方法的源码 |
+| `get_method_body` | 按 `overload_index` 选择重载，返回方法体、语言和回退信息 |
+| `get_method_smali` | 从类的反汇编结果中提取指定方法及其全部重载的 smali |
 | `get_fields_of_class` | 字段列表（含类型） |
 | `search_method_by_name` | 全局方法名搜索 |
 | `get_xrefs_to_class` | 引用该类的位置 |
@@ -45,7 +50,7 @@ jadx 由两部分组成：`jadx-core` 反编译引擎，和包在外面给人手
 
 ## 构建
 
-需要 JDK 17+。
+需要 JDK 17 或更高版本。请使用已安装最新安全补丁的 JDK，启动服务器时也要检查客户端配置指向的 Java 运行时。
 
 ```bash
 ./gradlew installDist
@@ -237,6 +242,8 @@ claude mcp add --transport http jadx-headless http://a.example.com:8080/mcp
 
 **APK 永远在跑 jadx 的那台机器上。** `load_apk` 是在服务端（A 机）用 `File(path)` 解析路径的 —— 远程客户端只是发一个路径字符串，这个路径必须在 A 上有效。先把 APK 拷到 A，再用 A 侧路径调 `load_apk`。仍然是「一进程一个 APK」；多个 HTTP 会话共享同一个已加载 APK。
 
+MCP Kotlin SDK 0.16.0 默认在 HTTP 会话空闲 30 分钟后使其过期。使用旧会话 ID 收到 HTTP 404 时，请重新初始化会话，再用 `status` 确认当前加载的文件。
+
 **安全提示：**
 
 - **DNS-rebinding 保护默认开启**，只放行 loopback 的 `Host` 头，所以远程客户端访问 `a.example.com` 会被 `403` 拒绝，除非加 `--allowed-host a.example.com`（或关掉校验）。这是故意的 —— 防止恶意网页驱动你的服务器。
@@ -255,7 +262,7 @@ Claude Code  ──stdio | Streamable-HTTP JSON-RPC──>  jadx-headless-mcp (J
                                                         └── JadxDecompiler (jadx-core)
 ```
 
-懒解析：只有 `get_class_source` / `get_smali_of_class` 会触发单类反编译。启动时只构建元数据索引。
+列出类和查询类摘要时只读取元数据。读取源码或 smali、搜索源码、解析引用行号时，服务器会按需处理相关类。
 
 ## 内存调优
 
@@ -270,7 +277,7 @@ JAVA_OPTS="-Xmx8g" ./bin/jadx-headless-mcp
 | 依赖 | 同步方式 |
 |---|---|
 | `io.github.skylot:jadx-core` 等 | Dependabot 每周扫描（PR 分组到 "jadx"）；CI 验证编译仍然通过 |
-| `io.modelcontextprotocol:kotlin-sdk` | Dependabot 每周扫描（分组 "mcp-kotlin-sdk"） |
+| `io.modelcontextprotocol:kotlin-sdk-server` | Dependabot 每周扫描（分组 "mcp-kotlin-sdk"）。升级时核对 SDK 所用的 Ktor 版本，并同步更新 Ktor BOM |
 | `org.jetbrains.kotlinx:*` | Dependabot 每周扫描（分组 "kotlinx"） |
 | GitHub Actions 版本 | Dependabot 每月扫描 |
 

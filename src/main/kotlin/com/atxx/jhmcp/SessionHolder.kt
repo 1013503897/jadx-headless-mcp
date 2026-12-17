@@ -8,63 +8,26 @@ class SessionHolder(
 ) {
     private val mutex = Mutex()
 
-    @Volatile
-    private var session: JadxSession? = null
+    private data class Active(val session: JadxSession, val result: LoadResult, val loadedAt: Long)
 
     @Volatile
-    private var loadDurationMs: Long = 0L
+    private var active: Active? = null
 
-    @Volatile
-    private var loadedAt: Long = 0L
-
-    fun current(): JadxSession? = session
+    fun current(): JadxSession? = active?.session
 
     suspend fun load(apkPath: String, options: SessionConfig = defaults): LoadResult = mutex.withLock {
-        session?.close()
-        session = null
+        // Reject bad paths before evicting the current APK. Still load only one APK at a time.
+        JadxSession.validateInput(apkPath)
+        clearActive()
         val started = System.currentTimeMillis()
         val s = JadxSession.open(apkPath, options)
-        val elapsed = System.currentTimeMillis() - started
-        loadDurationMs = elapsed
-        loadedAt = System.currentTimeMillis()
-        session = s
-        LoadResult(
-            apkPath = s.apkPath,
-            classCount = s.classes.size,
-            rawClassCount = s.rawClassCount,
-            resourceCount = s.resources.size,
-            loadDurationMs = elapsed,
-            decompileTimeoutMs = s.decompileTimeoutMs,
-            threads = s.threads,
-            codeCacheSize = s.codeCacheSize,
-            resourceMode = s.resourceMode.name.lowercase(),
-            includePackages = s.packageFilter.include,
-            excludePackages = s.packageFilter.exclude,
-        )
-    }
-
-    suspend fun unload(): Boolean = mutex.withLock {
-        val s = session ?: return@withLock false
-        s.close()
-        session = null
-        loadedAt = 0
-        loadDurationMs = 0
-        true
-    }
-
-    fun snapshot(): Snapshot {
-        val s = session
-        return if (s == null) {
-            Snapshot(state = "EMPTY")
-        } else {
-            Snapshot(
-                state = "LOADED",
+        val result = try {
+            LoadResult(
                 apkPath = s.apkPath,
                 classCount = s.classes.size,
                 rawClassCount = s.rawClassCount,
                 resourceCount = s.resources.size,
-                loadDurationMs = loadDurationMs,
-                loadedAtEpochMs = loadedAt,
+                loadDurationMs = System.currentTimeMillis() - started,
                 decompileTimeoutMs = s.decompileTimeoutMs,
                 threads = s.threads,
                 codeCacheSize = s.codeCacheSize,
@@ -72,7 +35,41 @@ class SessionHolder(
                 includePackages = s.packageFilter.include,
                 excludePackages = s.packageFilter.exclude,
             )
+        } catch (failure: Throwable) {
+            s.close()
+            throw failure
         }
+        active = Active(s, result, System.currentTimeMillis())
+        result
+    }
+
+    suspend fun unload(): Boolean = mutex.withLock { clearActive() }
+
+    private fun clearActive(): Boolean {
+        val previous = active ?: return false
+        active = null
+        previous.session.close()
+        return true
+    }
+
+    fun snapshot(): Snapshot {
+        val current = active ?: return Snapshot(state = "EMPTY")
+        val result = current.result
+        return Snapshot(
+            state = "LOADED",
+            apkPath = result.apkPath,
+            classCount = result.classCount,
+            rawClassCount = result.rawClassCount,
+            resourceCount = result.resourceCount,
+            loadDurationMs = result.loadDurationMs,
+            loadedAtEpochMs = current.loadedAt,
+            decompileTimeoutMs = result.decompileTimeoutMs,
+            threads = result.threads,
+            codeCacheSize = result.codeCacheSize,
+            resourceMode = result.resourceMode,
+            includePackages = result.includePackages,
+            excludePackages = result.excludePackages,
+        )
     }
 
     data class LoadResult(

@@ -6,6 +6,7 @@ import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.server.ServerOptions
 import io.modelcontextprotocol.kotlin.sdk.server.StdioServerTransport
 import io.modelcontextprotocol.kotlin.sdk.server.mcpStreamableHttp
+import io.modelcontextprotocol.kotlin.sdk.shared.Transport
 import io.modelcontextprotocol.kotlin.sdk.types.Implementation
 import io.modelcontextprotocol.kotlin.sdk.types.ServerCapabilities
 import kotlinx.coroutines.Job
@@ -14,7 +15,8 @@ import kotlinx.io.asSink
 import kotlinx.io.asSource
 import kotlinx.io.buffered
 import org.slf4j.LoggerFactory
-import java.io.PrintStream
+import java.io.InputStream
+import java.io.OutputStream
 
 private val log = LoggerFactory.getLogger("jhmcp.Main")
 
@@ -252,22 +254,28 @@ fun main(args: Array<String>) {
     }
 
     when (cfg.transport) {
-        TransportMode.STDIO -> runStdio(::buildServer, realOut)
+        TransportMode.STDIO -> runBlocking { runStdio(buildServer(), System.`in`, realOut) }
         TransportMode.HTTP -> runHttp(cfg, ::buildServer)
     }
 }
 
-/** Classic single-client stdio transport (unchanged default). Blocks until the client disconnects. */
-private fun runStdio(buildServer: () -> Server, realOut: PrintStream) = runBlocking {
-    val server = buildServer()
-    val transport = StdioServerTransport(
-        System.`in`.asSource().buffered(),
-        realOut.asSink().buffered()
-    ) {}
+/** A single stdio client owns the process. EOF closes the transport, leaving the server to us. */
+internal suspend fun runStdio(server: Server, input: InputStream, output: OutputStream) {
+    val transport = StdioServerTransport(input.asSource().buffered(), output.asSink().buffered()) {}
     val done = Job()
-    server.onClose { done.complete() }
-    server.createSession(transport)
-    done.join()
+    try {
+        // The SDK starts reading before createSession registers the session. With immediate EOF
+        // it can unsubscribe first, then register a dead session and hang in server.close().
+        // Let the SDK wire its callbacks first, then start the reader exactly once.
+        server.createSession(object : Transport by transport {
+            override suspend fun start() = Unit
+        })
+        transport.onClose { done.complete() }
+        transport.start()
+        done.join()
+    } finally {
+        server.close()
+    }
 }
 
 /**

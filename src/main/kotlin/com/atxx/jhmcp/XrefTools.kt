@@ -39,6 +39,7 @@ internal fun Server.registerXrefTools(holder: SessionHolder) {
         val s = holder.current() ?: return@addTool noApkLoaded()
         val fqn = req.arguments.strArg("class_name") ?: return@addTool errorResult("class_name is required")
         val limit = req.arguments.intArg("limit") ?: 200
+        if (limit < 0) return@addTool errorResult("limit must be non-negative")
         val resolveLine = req.arguments.boolArg("resolve_line") ?: false
         val (cls, err) = s.resolveClassArg(fqn)
         if (cls == null) return@addTool err!!
@@ -62,6 +63,7 @@ internal fun Server.registerXrefTools(holder: SessionHolder) {
         val fqn = req.arguments.strArg("class_name") ?: return@addTool errorResult("class_name is required")
         val name = req.arguments.strArg("method_name") ?: return@addTool errorResult("method_name is required")
         val limit = req.arguments.intArg("limit") ?: 200
+        if (limit < 0) return@addTool errorResult("limit must be non-negative")
         val resolveLine = req.arguments.boolArg("resolve_line") ?: false
         val m = s.findMethod(fqn, name) ?: return@addTool methodNotFound(s, fqn, name)
         renderUsage(m.fullName, m.useIn, limit, s, resolveLine)
@@ -84,6 +86,7 @@ internal fun Server.registerXrefTools(holder: SessionHolder) {
         val fqn = req.arguments.strArg("class_name") ?: return@addTool errorResult("class_name is required")
         val name = req.arguments.strArg("field_name") ?: return@addTool errorResult("field_name is required")
         val limit = req.arguments.intArg("limit") ?: 200
+        if (limit < 0) return@addTool errorResult("limit must be non-negative")
         val resolveLine = req.arguments.boolArg("resolve_line") ?: false
         val (cls, err) = s.resolveClassArg(fqn)
         if (cls == null) return@addTool err!!

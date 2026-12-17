@@ -10,8 +10,12 @@ import io.modelcontextprotocol.kotlin.sdk.types.Implementation
 import io.modelcontextprotocol.kotlin.sdk.types.ServerCapabilities
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -20,6 +24,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import java.io.ByteArrayOutputStream
+import java.io.File
 import java.lang.reflect.Proxy
 
 /**
@@ -72,6 +78,66 @@ class McpToolLayerTest {
 
     private fun CallToolResult.text(): String =
         content.filterIsInstance<TextContent>().joinToString("\n") { it.text.orEmpty() }
+
+    @Test
+    fun `immediate EOF closes the stdio server without a handshake`() {
+        val isolated = Server(
+            serverInfo = Implementation(name = "stdio-test", version = "0.0.0"),
+            options = ServerOptions(capabilities = ServerCapabilities()),
+        )
+        var closed = false
+        isolated.onClose { closed = true }
+        val output = ByteArrayOutputStream()
+        runBlocking {
+            withTimeout(10_000) { runStdio(isolated, byteArrayOf().inputStream(), output) }
+        }
+        assertTrue(closed)
+        assertTrue(isolated.sessions.isEmpty())
+        assertEquals(0, output.size())
+    }
+
+    @Test
+    fun `bad replacement paths preserve the active APK and its status`() {
+        val before = holder.snapshot()
+        val directory = File(requireNotNull(before.apkPath)).parentFile
+        for (path in listOf(directory, File(directory, "missing.apk"))) {
+            val result = call("load_apk", buildJsonObject { put("path", path.absolutePath) })
+            assertTrue(result.isError == true)
+            assertEquals(before, holder.snapshot())
+            assertTrue(call("list_classes").text().contains("demo.Outer"))
+        }
+    }
+
+    @Test
+    fun `negative pagination returns tool errors`() {
+        assertTrue(call("list_classes", buildJsonObject { put("limit", -1) }).isError == true)
+        assertTrue(call("list_resource_files", buildJsonObject { put("limit", -1) }).isError == true)
+        for (key in listOf("offset", "count", "limit", "max_scan")) {
+            val result = call("search_classes_by_keyword", buildJsonObject {
+                put("search_term", "demo")
+                put(key, -1)
+            })
+            assertTrue(result.isError == true, key)
+        }
+    }
+
+    @Test
+    fun `search keeps only the requested page without overflowing large counts`() {
+        fun page(offset: Int, count: Int) = json.parseToJsonElement(
+            call("search_classes_by_keyword", buildJsonObject {
+                put("search_term", "demo")
+                put("offset", offset)
+                put("count", count)
+            }).text(),
+        ).jsonObject
+
+        val all = page(0, 100).getValue("items").jsonArray
+        assertTrue(all.size >= 2)
+        assertEquals(all.drop(1), page(1, Int.MAX_VALUE).getValue("items").jsonArray)
+        assertEquals(all.drop(1).take(1), page(1, 1).getValue("items").jsonArray)
+        assertTrue(page(Int.MAX_VALUE, 10).getValue("items").jsonArray.isEmpty())
+        assertEquals("0", page(0, 0).getValue("scanned").jsonPrimitive.content)
+    }
 
     @Test
     fun `core tools are registered`() {
