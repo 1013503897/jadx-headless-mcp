@@ -12,7 +12,7 @@
         "source": "github",
         "repo": "1013503897/jadx-headless-mcp"
       },
-      "description": "Decompile, search and xref Android APKs via ~26 MCP tools over stdio (jadx-core, headless).",
+      "description": "Decompile Android APKs, search classes and inspect references over MCP using jadx-core.",
       "category": "reverse-engineering",
       "keywords": ["android", "apk", "jadx", "decompiler", "reverse-engineering", "static-analysis"],
       "license": "Apache-2.0"

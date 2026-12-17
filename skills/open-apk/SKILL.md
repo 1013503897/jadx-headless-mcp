@@ -48,7 +48,7 @@ A single argument `$ARGUMENTS`:
 | List / filter classes | `list_classes(prefix="com.example", limit=200)` |
 | Keyword class search | `search_classes_by_keyword(search_term="Revenue", search_in="class")` |
 | Decompiled source | `get_class_source(class_name="…")` |
-| Who calls this method | `get_xrefs_to_method(...)` |
+| Who calls this method | `get_xrefs(kind="method", class_name=..., member_name=...)` |
 | AndroidManifest | `get_android_manifest()` |
 
 All tools are provided by the `jadx-headless` MCP server bundled with this plugin.
