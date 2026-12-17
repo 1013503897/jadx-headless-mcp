@@ -15,6 +15,7 @@ internal fun collectStringResources(
     filter: String?,
     limit: Int,
 ): List<Pair<String, String>> {
+    if (limit == 0) return emptyList()
     val filterLc = filter?.lowercase()
     val out = mutableListOf<Pair<String, String>>()
     for (res in s.resources) {

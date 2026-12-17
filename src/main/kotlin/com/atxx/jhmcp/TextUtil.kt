@@ -42,7 +42,7 @@ internal fun byteWindow(s: String?, offset: Int, limit: Int): ByteWindow {
     var from = offset.coerceIn(0, total)
     while (from < total && (bytes[from].toInt() and 0xC0) == 0x80) from++
     if (from >= total) return ByteWindow("", total, total)
-    var to = (from + limit).coerceAtMost(total)
+    var to = from + minOf(limit, total - from)
     while (to > from && to < total && (bytes[to].toInt() and 0xC0) == 0x80) to--
     if (to <= from) {
         // Window too small for even one character — emit exactly that character to guarantee progress.

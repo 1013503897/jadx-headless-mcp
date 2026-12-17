@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "com.atxx"
-version = "0.8.0"
+version = "0.8.1"
 
 repositories {
     mavenCentral()
@@ -13,9 +13,9 @@ repositories {
 }
 
 val jadxVersion = "1.5.6"
-val mcpKotlinSdkVersion = "0.15.0"
+val mcpKotlinSdkVersion = "0.16.0"
 // Must match the Ktor version the MCP SDK is built against (see kotlin-sdk-server .module metadata).
-val ktorVersion = "3.5.1"
+val ktorVersion = "3.5.2"
 val slf4jVersion = "2.0.20"
 val junitVersion = "6.1.3"
 
@@ -29,13 +29,14 @@ dependencies {
     implementation("io.github.skylot:jadx-xapk-input:$jadxVersion")
     implementation("io.github.skylot:jadx-kotlin-metadata:$jadxVersion")
 
-    implementation("io.modelcontextprotocol:kotlin-sdk:$mcpKotlinSdkVersion")
+    implementation("io.modelcontextprotocol:kotlin-sdk-server:$mcpKotlinSdkVersion")
 
     // Ktor engine for the Streamable-HTTP transport (--transport http). The MCP SDK provides the
     // mcpStreamableHttp() route and auto-installs SSE + ContentNegotiation, but needs a server
     // engine to actually listen; CIO is the lightweight pure-Kotlin engine.
-    implementation("io.ktor:ktor-server-core:$ktorVersion")
-    implementation("io.ktor:ktor-server-cio:$ktorVersion")
+    implementation(platform("io.ktor:ktor-bom:$ktorVersion"))
+    implementation("io.ktor:ktor-server-core")
+    implementation("io.ktor:ktor-server-cio")
 
     implementation("org.slf4j:slf4j-api:$slf4jVersion")
     implementation("org.slf4j:slf4j-simple:$slf4jVersion")
@@ -49,7 +50,7 @@ dependencies {
 
 // Single source of truth for the version string: generate a BuildInfo.kt from the Gradle
 // `version` above so Main.kt no longer hard-codes it (previously two places to keep in sync).
-val generateBuildInfo by tasks.registering {
+val generateBuildInfo = tasks.register("generateBuildInfo") {
     val outDir = layout.buildDirectory.dir("generated/buildinfo/kotlin")
     val ver = version.toString()
     inputs.property("version", ver)

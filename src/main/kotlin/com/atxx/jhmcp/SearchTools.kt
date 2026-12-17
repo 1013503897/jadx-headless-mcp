@@ -64,6 +64,9 @@ internal fun Server.registerSearchTools(holder: SessionHolder) {
             ?: req.arguments.intArg("limit")
             ?: 20
         val maxScan = req.arguments.intArg("max_scan") ?: 0
+        if (offset < 0 || count < 0 || maxScan < 0) {
+            return@addTool errorResult("offset, count (limit) and max_scan must be non-negative")
+        }
         val result = s.searchClassesAdvanced(term, scopes, pkg, offset, count, maxScan)
         okJson(buildJsonObject {
             put("search_term", term)

@@ -12,7 +12,7 @@ jadx is two parts: the `jadx-core` decompiler engine, and a GUI wrapped around i
 
 Give a capable LLM direct access to `jadx-core` and the GUI loses its reason to exist. The model walks the same class tree, resolves the same xrefs, reads the same source — headless and scriptable. As models get stronger, Java-layer reverse engineering increasingly runs end to end from the model, without a reverse engineer driving it by hand.
 
-So this server drops the GUI and exposes `jadx-core` as ~26 MCP tools over stdio.
+The server exposes 26 MCP tools over stdio by default and also supports Streamable HTTP.
 
 ## Tools
 
@@ -31,7 +31,7 @@ So this server drops the GUI and exposes `jadx-core` as ~26 MCP tools over stdio
 | `get_main_activity_class` | LAUNCHER activity FQN |
 | `get_main_application_classes_names` | FQNs of classes under the Manifest `package` — a lightweight "is the right APK loaded" probe |
 | `list_classes` | Paginated class FQN list |
-| `search_classes_by_keyword` | Substring search over class FQNs |
+| `search_classes_by_keyword` | Searches class names by default. Use `search_in` to combine class, method, field and code searches. Narrow code searches with `package` |
 | `get_class_source` | Decompiled Java source. Auto-falls back to smali when jadx hits anti-decompile stubs (marker `// [jadx java-decompile failed → smali]`; `smali_fallback=false` to opt out). Pageable via `offset` (UTF-8 byte offset into full source); header reports `total_bytes`/`next_offset`. Resolves inner/`$Companion` names. |
 | `get_class_summary` | Class skeleton (method signatures, fields, inner-class names) — no method bodies |
 | `get_smali_of_class` | Smali disassembly. Pageable via `offset` (byte offset into full smali); header reports `total_bytes`/`next_offset` |
@@ -52,7 +52,7 @@ So this server drops the GUI and exposes `jadx-core` as ~26 MCP tools over stdio
 
 ## Build
 
-Requires JDK 17+.
+Use JDK 17 or later with current security patches. Check the Java runtime configured in the MCP client as well.
 
 ```bash
 ./gradlew installDist
@@ -246,6 +246,8 @@ claude mcp add --transport http jadx-headless http://a.example.com:8080/mcp
 
 **The APK always lives on the jadx host.** `load_apk` resolves its `path` with `File(path)` on the machine running the server (A) — a remote client only sends a path string that must be valid on A. Copy the APK to A first, then call `load_apk` with the A-side path. It's still one APK per process; multiple HTTP sessions share the single loaded APK.
 
+MCP Kotlin SDK 0.16.0 expires HTTP sessions after 30 minutes of inactivity by default. If an expired session ID returns HTTP 404, initialize a new session and call `status` to confirm which file is loaded.
+
 **Security:**
 
 - **DNS-rebinding protection is on by default** and only allows loopback `Host` headers, so a remote client reaching `a.example.com` is rejected with `403` unless you add `--allowed-host a.example.com` (or disable the check). This deliberately stops a malicious web page from driving your server.
@@ -264,7 +266,7 @@ Claude Code  ──stdio | Streamable-HTTP JSON-RPC──>  jadx-headless-mcp (J
                                                         └── JadxDecompiler (jadx-core)
 ```
 
-Lazy decompilation: only `get_class_source` and `get_smali_of_class` (and `get_method_by_name` / `code` search) trigger per-class decompilation. Index building at startup is metadata-only.
+Listing classes and reading class summaries use metadata. Fetching source or smali, searching code and resolving reference line numbers can trigger per-class processing.
 
 **Important:** `max_bytes` truncates the response **after** jadx finishes materializing the class — it does **not** stop a slow decompile early. Fat obfuscated classes (e.g. large ViewModels) previously could block the whole MCP process for tens of minutes until the client’s multi-hour tool ceiling. As of the decompile-timeout fix:
 
@@ -285,7 +287,7 @@ JAVA_OPTS="-Xmx8g" ./bin/jadx-headless-mcp
 | Dependency | Mechanism |
 |---|---|
 | `io.github.skylot:jadx-core` and friends | Dependabot weekly (opens PRs grouped under "jadx"); CI verifies the build still passes |
-| `io.modelcontextprotocol:kotlin-sdk` | Dependabot weekly (grouped under "mcp-kotlin-sdk") |
+| `io.modelcontextprotocol:kotlin-sdk-server` | Dependabot weekly (grouped under "mcp-kotlin-sdk"). Match the Ktor BOM to the SDK's Ktor version when updating |
 | `org.jetbrains.kotlinx:*` | Dependabot weekly (grouped under "kotlinx") |
 | GitHub Actions versions | Dependabot monthly |
 

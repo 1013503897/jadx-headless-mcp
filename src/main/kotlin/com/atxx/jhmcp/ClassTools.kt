@@ -32,6 +32,7 @@ internal fun Server.registerClassTools(holder: SessionHolder) {
         val prefix = req.arguments.strArg("prefix")?.takeIf { it.isNotBlank() }
         val offset = req.arguments.intArg("offset") ?: 0
         val limit = req.arguments.intArg("limit") ?: 200
+        if (offset < 0 || limit < 0) return@addTool errorResult("offset and limit must be non-negative")
         val allNames = s.classFqns
         val filtered = if (prefix == null) allNames
         else allNames.filter { it == prefix || it.startsWith("$prefix.") }
@@ -62,6 +63,7 @@ internal fun Server.registerClassTools(holder: SessionHolder) {
         if (pkg.isEmpty()) return@addTool errorResult("manifest 'package' attribute missing")
         val offset = req.arguments.intArg("offset") ?: 0
         val limit = req.arguments.intArg("limit") ?: 500
+        if (offset < 0 || limit < 0) return@addTool errorResult("offset and limit must be non-negative")
         val matched = s.classFqns.asSequence()
             .filter { it == pkg || it.startsWith("$pkg.") }
             .toList()
@@ -186,6 +188,7 @@ internal fun Server.registerClassTools(holder: SessionHolder) {
         val filter = req.arguments.strArg("filter")?.lowercase()
         val offset = req.arguments.intArg("offset") ?: 0
         val limit = req.arguments.intArg("limit") ?: 200
+        if (offset < 0 || limit < 0) return@addTool errorResult("offset and limit must be non-negative")
         val namesOnly = req.arguments.boolArg("names_only") ?: false
         // Metadata-only: JavaClass.fields calls load()/decompile in jadx 1.5.x.
         val allFields = s.metadataFields(cls)
