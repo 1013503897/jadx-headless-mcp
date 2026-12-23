@@ -6,7 +6,7 @@
 
 在 Claude Code、Codex 等支持模型上下文协议（MCP）的客户端中，直接查看应用清单、追踪跨类引用、读取指定方法的实现。服务在单个 JVM 进程中调用 `jadx-core` 解析 APK、DEX 和 JAR 文件，无需运行应用或启动 JADX 图形界面。
 
-[快速上手](#快速上手) · [调用示例](#调用示例) · [工具列表](#工具列表) · [配置参考](docs/reference.zh-CN.md) · [版本迁移](docs/reference.zh-CN.md#从-v082-迁移)
+[快速上手](#快速上手) · [同类项目对比](#同类项目对比) · [调用示例](#调用示例) · [工具列表](#工具列表) · [配置参考](docs/reference.zh-CN.md) · [版本迁移](docs/reference.zh-CN.md#从-v082-迁移)
 
 ## 快速上手
 
@@ -45,6 +45,15 @@
 > 打开 `/work/demo.apk`，列出应用的包名和版本，找到从桌面图标启动的 Activity，并列出该类的方法签名。
 
 客户端依次调用 `load_apk` 和 `get_app_info`，再将 `main_activity.class` 传给 `get_class_summary`。如果 `main_activity` 为 `null`，可通过 `list_classes` 选择其他类。
+
+## 同类项目对比
+
+| 项目 | 运行组件 | MCP 连接方式 | 典型用法 |
+|---|---|---|---|
+| **jadx-headless-mcp**（本项目） | 单个 JAR，无需图形界面 | stdio 或 [Streamable HTTP](docs/reference.zh-CN.md#streamable-http) | 在同一会话中用 `load_apk` 切换 APK、DEX 和 JAR 文件。 |
+| [Samael-Z/jadx-headless-mcp](https://github.com/Samael-Z/jadx-headless-mcp#readme) | 无界面 Java 服务 | Streamable HTTP | 通过索引搜索代码，重启后复用已缓存的源码。 |
+| [JADX-AI-MCP](https://github.com/zinja-coder/jadx-ai-mcp#readme) + [jadx-mcp-server](https://github.com/zinja-coder/jadx-mcp-server#readme) | JADX 图形界面插件和 Python 服务 | stdio 或 HTTP | 针对 JADX 编辑器中选中的类或文本提问。 |
+| [Mobile Hacking Lab 的 JADX 插件](https://github.com/mobilehackinglab/jadx-mcp-plugin#readme) | JADX 图形界面插件和 Python FastMCP 适配器 | stdio | 在 JADX 打开 APK 后，列出类并查看方法实现。 |
 
 ## 调用示例
 
@@ -113,3 +122,7 @@ public String overloaded(String str) {
 ## 许可证
 
 本项目采用 [Apache 2.0](LICENSE) 许可证，基于 [JADX](https://github.com/skylot/jadx) 和 [MCP Kotlin SDK](https://github.com/modelcontextprotocol/kotlin-sdk) 构建。
+
+---
+
+如果这个工具对你有帮助，欢迎在 [GitHub 项目页](https://github.com/1013503897/jadx-headless-mcp) 点击 **Star** 收藏。

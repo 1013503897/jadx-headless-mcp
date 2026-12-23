@@ -6,7 +6,7 @@
 
 Inspect an APK’s manifest, follow references across classes and read individual methods from Claude Code, Codex or another Model Context Protocol (MCP) client. The server embeds `jadx-core` in a single JVM and reads APK, DEX and JAR files without running the app or opening the JADX GUI.
 
-[Quick start](#quick-start) · [Example](#example) · [Tools](#tools) · [Configuration](docs/reference.md) · [Migration](docs/reference.md#migrating-from-v082)
+[Quick start](#quick-start) · [Comparison](#comparison) · [Example](#example) · [Tools](#tools) · [Configuration](docs/reference.md) · [Migration](docs/reference.md#migrating-from-v082)
 
 ## Quick start
 
@@ -45,6 +45,15 @@ Reconnect the client and call `status`. An empty server returns `{"state":"EMPTY
 > Open `/work/demo.apk`. Report its package name and version, identify the launcher activity and list that activity’s method signatures.
 
 The client calls `load_apk` and `get_app_info`, then passes `main_activity.class` to `get_class_summary`. If `main_activity` is `null`, use `list_classes` to choose a class.
+
+## Comparison
+
+| Project | Setup | MCP connection | Example workflow |
+|---|---|---|---|
+| **jadx-headless-mcp** (this project) | Single headless JAR | stdio or [Streamable HTTP](docs/reference.md#streamable-http) | Switch between APK, DEX and JAR files in one session with `load_apk`. |
+| [Samael-Z/jadx-headless-mcp](https://github.com/Samael-Z/jadx-headless-mcp#readme) | Headless Java server | Streamable HTTP | Search a code index and reuse cached source across restarts. |
+| [JADX-AI-MCP](https://github.com/zinja-coder/jadx-ai-mcp#readme) + [jadx-mcp-server](https://github.com/zinja-coder/jadx-mcp-server#readme) | JADX GUI plugin and Python server | stdio or HTTP | Ask about the class or text selected in the JADX editor. |
+| [Mobile Hacking Lab’s JADX plugin](https://github.com/mobilehackinglab/jadx-mcp-plugin#readme) | JADX GUI plugin and Python FastMCP adapter | stdio | List classes and inspect methods in the APK open in JADX. |
 
 ## Example
 
@@ -115,3 +124,7 @@ By default, the client starts a local process over stdio. Each process holds one
 ## License
 
 Licensed under [Apache 2.0](LICENSE). Built with [JADX](https://github.com/skylot/jadx) and the [MCP Kotlin SDK](https://github.com/modelcontextprotocol/kotlin-sdk).
+
+---
+
+If this tool helped you analyze an Android app, [give it a star on GitHub](https://github.com/1013503897/jadx-headless-mcp).
